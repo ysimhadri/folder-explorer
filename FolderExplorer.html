@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Yaswanth's Mac — Folder Explorer</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0f1117;
+    --sidebar: #161b22;
+    --panel: #1c2128;
+    --border: #30363d;
+    --accent: #388bfd;
+    --accent2: #58a6ff;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --hover: #21262d;
+    --selected: #1f3a5a;
+    --folder-color: #e3b341;
+    --file-color: #8b949e;
+    --green: #3fb950;
+    --red: #f85149;
+    --purple: #a5a0f5;
+    --blue: #58a6ff;
+    --orange: #e3b341;
+  }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Header */
+  header {
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+  .logo { font-size: 20px; }
+  .header-title { font-size: 15px; font-weight: 600; color: var(--text); }
+  .header-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .search-wrap { flex: 1; max-width: 400px; position: relative; }
+  .search-wrap input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 6px 12px 6px 32px;
+    font-size: 13px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  .search-wrap input:focus { border-color: var(--accent); }
+  .search-icon {
+    position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+    color: var(--muted); font-size: 13px; pointer-events: none;
+  }
+  .stats { margin-left: auto; display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
+  .stat-badge { background: var(--panel); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; }
+
+  /* Layout */
+  .layout { display: flex; flex: 1; overflow: hidden; }
+
+  /* Sidebar */
+  .sidebar {
+    width: 300px;
+    min-width: 240px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    flex-shrink: 0;
+    padding: 8px 0;
+  }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-track { background: transparent; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Tree */
+  .tree-item {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    cursor: pointer;
+    font-size: 13px;
+    border-radius: 4px;
+    margin: 0 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    user-select: none;
+    transition: background .1s;
+  }
+  .tree-item:hover { background: var(--hover); }
+  .tree-item.selected { background: var(--selected); color: var(--accent2); }
+  .tree-item .toggle {
+    width: 14px; height: 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; color: var(--muted); transition: transform .15s;
+  }
+  .tree-item .toggle.open { transform: rotate(90deg); }
+  .tree-item .icon { flex-shrink: 0; font-size: 14px; }
+  .tree-item .name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .tree-children { display: none; }
+  .tree-children.open { display: block; }
+
+  /* Main panel */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  /* Breadcrumb */
+  .breadcrumb {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 20px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .breadcrumb span { color: var(--muted); }
+  .breadcrumb a {
+    color: var(--accent2);
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .breadcrumb a:hover { text-decoration: underline; }
+
+  /* Content */
+  .content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+  }
+  .content::-webkit-scrollbar { width: 6px; }
+  .content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .folder-header {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .folder-header h2 { font-size: 18px; font-weight: 600; }
+  .folder-header .count { font-size: 12px; color: var(--muted); }
+
+  /* Grid */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+  }
+  .card:hover { border-color: var(--accent); background: var(--hover); }
+  .card .card-icon { font-size: 24px; flex-shrink: 0; }
+  .card .card-body { min-width: 0; flex: 1; }
+  .card .card-name {
+    font-size: 13px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card .card-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .card.dir .card-name { color: var(--folder-color); }
+  .card.file .card-name { color: var(--text); }
+
+  /* File type badges */
+  .badge {
+    display: inline-block;
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    margin-top: 3px;
+  }
+  .badge-pdf { background: #5c2223; color: #f85149; }
+  .badge-py { background: #1a3a5e; color: #58a6ff; }
+  .badge-html { background: #3b2a1a; color: #e3b341; }
+  .badge-md { background: #1e3a2a; color: #3fb950; }
+  .badge-mp4 { background: #2d1f3d; color: #a5a0f5; }
+  .badge-mp3 { background: #2d1f3d; color: #d2a8ff; }
+  .badge-jpg { background: #1a2a3a; color: #79c0ff; }
+  .badge-zip { background: #3a2a1a; color: #e3b341; }
+  .badge-dmg { background: #3a2a1a; color: #ffa657; }
+  .badge-xlsx { background: #1e3a2a; color: #3fb950; }
+  .badge-pptx { background: #3b2a1a; color: #e3b341; }
+  .badge-tsx { background: #1a3a5e; color: #58a6ff; }
+  .badge-sh { background: #1e3a2a; color: #3fb950; }
+  .badge-app { background: #2d1f3d; color: #a5a0f5; }
+  .badge-pkg { background: #3a2a1a; color: #ffa657; }
+  .badge-docx { background: #1a3a5e; color: #58a6ff; }
+  .badge-jsx { background: #1a3a5e; color: #58a6ff; }
+  .badge-ts { background: #1a3a5e; color: #79c0ff; }
+  .badge-file { background: #2a2a2a; color: #8b949e; }
+
+  .empty { color: var(--muted); font-size: 13px; padding: 20px 0; }
+
+  /* Search results */
+  .search-results .result-path {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 1px;
+  }
+
+  /* Highlight */
+  mark { background: #4a3500; color: var(--orange); border-radius: 2px; padding: 0 1px; }
+
+  @media (max-width: 700px) {
+    .sidebar { width: 220px; }
+    .stats { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">💻</div>
+  <div>
+    <div class="header-title">Yaswanth's MacBook</div>
+    <div class="header-sub">/Users/yaswanthsimhadri</div>
+  </div>
+  <div class="search-wrap">
+    <span class="search-icon">🔍</span>
+    <input type="text" id="searchInput" placeholder="Search files and folders…" oninput="handleSearch(this.value)">
+  </div>
+  <div class="stats">
+    <span class="stat-badge">📁 80+ folders</span>
+    <span class="stat-badge">📄 400+ files</span>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="sidebar" id="sidebar"></div>
+  <div class="main">
+    <div class="breadcrumb" id="breadcrumb"></div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+
+<script>
+// ── TREE DATA ──────────────────────────────────────────────────────────────────
+const ROOT = {
+  name: "~", path: "/Users/yaswanthsimhadri", type: "dir", children: [
+    { name: "Apps", type: "dir", children: [
+      { name: "auth-demo", type: "dir", children: [] },
+      { name: "finbank", type: "dir", children: [] },
+      { name: "my-app", type: "dir", children: [] },
+      { name: "my-react-app", type: "dir", children: [] },
+      { name: "simplelangchain", type: "dir", children: [] },
+      { name: "stock_market_agent", type: "dir", children: [] },
+      { name: "SystemDesign", type: "dir", children: [] },
+      { name: "taskmaster", type: "dir", children: [] },
+      { name: "zustand-counter-input", type: "dir", children: [] },
+      { name: "tv-price-tracker.jsx", type: "file" },
+      { name: "auth-demo.zip", type: "file" },
+    ]},
+    { name: "bookmarks-app", type: "dir", children: [
+      { name: "src", type: "dir", children: [
+        { name: "components", type: "dir", children: [
+          { name: "BookmarkList.tsx", type: "file" },
+          { name: "SearchBar.tsx", type: "file" },
+          { name: "BookmarkItem.tsx", type: "file" },
+          { name: "AddBookmark.tsx", type: "file" },
+        ]},
+        { name: "utils", type: "dir", children: [
+          { name: "bookmarkParser.ts", type: "file" },
+        ]},
+        { name: "App.tsx", type: "file" },
+        { name: "main.tsx", type: "file" },
+        { name: "App.css", type: "file" },
+        { name: "index.css", type: "file" },
+        { name: "types.ts", type: "file" },
+      ]},
+      { name: "public", type: "dir", children: [
+        { name: "bookmarks.html", type: "file" },
+        { name: "vite.svg", type: "file" },
+      ]},
+      { name: "node_modules", type: "dir", children: [] },
+      { name: "index.html", type: "file" },
+      { name: "package.json", type: "file" },
+      { name: "vite.config.ts", type: "file" },
+      { name: "tsconfig.json", type: "file" },
+      { name: "README.md", type: "file" },
+    ]},
+    { name: "Desktop", type: "dir", children: [
+      { name: "2026", type: "dir", children: [] },
+      { name: "Aggregator", type: "dir", children: [] },
+      { name: "Apr 25", type: "dir", children: [] },
+      { name: "AWS-Learning", type: "dir", children: [
+        { name: "Prep", type: "dir", children: [
+          { name: "AWS-Solutions-Architect-Associate", type: "dir", children: [] },
+          { name: "Stephane Maarek_AWS SAA Slides.pdf", type: "file" },
+          { name: "AWS Certified SAA-C03.pdf", type: "file" },
+        ]},
+        { name: "Certs", type: "dir", children: [
+          { name: "AWS Certified Solutions Architect - Associate.pdf", type: "file" },
+          { name: "AWS Certified AI Practitioner certificate.pdf", type: "file" },
+          { name: "AWS Certified AI Practitioner.pdf", type: "file" },
+          { name: "AWS Certified Solutions Architect - Associate certificate.pdf", type: "file" },
+        ]},
+        { name: "ML", type: "dir", children: [
+          { name: "datapreparation", type: "dir", children: [] },
+          { name: "machine-learning-model-development", type: "dir", children: [] },
+          { name: "-workflows-development-orchestration", type: "dir", children: [] },
+          { name: "aws-certified-machine-learning-associate-machine-learning-datapreparation.zip", type: "file" },
+          { name: "aws-certified-machine-learning-associate-machine-learning-model-development.zip", type: "file" },
+          { name: "aws-certified-machine-learning-associate-machine-learning-workflows-development-orchestration.zip", type: "file" },
+          { name: "aws-certified-machine-learning-monitoring-maintenance-security", type: "dir", children: [] },
+        ]},
+        { name: "SAA", type: "dir", children: [
+          { name: "VehicleUploadTemplate.xlsm", type: "file" },
+          { name: "Design a Web Crawler -15 Minute Sprint.html", type: "file" },
+          { name: "Kiro- The AI IDE for prototype to production.pdf", type: "file" },
+          { name: "Deploy and scale your AI Agents with Amazon Bedrock AgentCore.pdf", type: "file" },
+          { name: "Keynote Day 1.pdf", type: "file" },
+          { name: "CC1_ORFIX_YASWANTHSI_DAQ5LG.pdf", type: "file" },
+        ]},
+        { name: "Exam", type: "dir", children: [
+          { name: "AWSExam.mp4", type: "file" },
+          { name: "AWSExam_part001.mp4", type: "file" },
+          { name: "AWSExam_part002.mp4", type: "file" },
+          { name: "AWSExam_part003.mp4", type: "file" },
+          { name: "AWSExam_part004.mp4", type: "file" },
+          { name: "AWSExam_part005.mp4", type: "file" },
+          { name: "AWSExam_part006.mp4", type: "file" },
+          { name: "AWSExam_part007.mp4", type: "file" },
+          { name: "AWSExam_part008.mp4", type: "file" },
+          { name: "AWSExam_part009.mp4", type: "file" },
+          { name: "AWSExam_part010.mp4", type: "file" },
+          { name: "AWSExam_part011.mp4", type: "file" },
+          { name: "AWSExam_part012.mp4", type: "file" },
+          { name: "AWSExam_part013.mp4", type: "file" },
+          { name: "AWSExam_part014.mp4", type: "file" },
+          { name: "AWSExam_part015.mp4", type: "file" },
+          { name: "AWSExam_part016.mp4", type: "file" },
+          { name: "AWSExam_part017.mp4", type: "file" },
+          { name: "AWSExam_part018.mp4", type: "file" },
+          { name: "AWSExam_part019.mp4", type: "file" },
+          { name: "AWSExam_part020.mp4", type: "file" },
+          { name: "AWSExam_part021.mp4", type: "file" },
+          { name: "AWSExam_part022.mp4", type: "file" },
+          { name: "AWSExam_part023.mp4", type: "file" },
+          { name: "AWSExam_part024.mp4", type: "file" },
+          { name: "AWSExam_part025.mp4", type: "file" },
+          { name: "AWSExam_part026.mp4", type: "file" },
+          { name: "AWSExam_part027.mp4", type: "file" },
+          { name: "video_splitter.sh", type: "file" },
+        ]},
+      ]},
+      { name: "Consent", type: "dir", children: [] },
+      { name: "Credentials", type: "dir", children: [] },
+      { name: "Fragomen", type: "dir", children: [
+        { name: "5454524 proof of payment.pdf", type: "file" },
+        { name: "5454524 Engagement Letter signed.pdf", type: "file" },
+      ]},
+      { name: "Gift Card_files", type: "dir", children: [
+        { name: "CIR_000326_04.png", type: "file" },
+        { name: "CIR_000326_03_T.png", type: "file" },
+        { name: "font-awesome.css", type: "file" },
+        { name: "app.js", type: "file" },
+        { name: "barcode", type: "dir", children: [] },
+        { name: "toolbox.gif", type: "file" },
+        { name: "saved_resource.html", type: "file" },
+        { name: "saved_resource(1).html", type: "file" },
+      ]},
+      { name: "Immigration_2025", type: "dir", children: [
+        { name: "bundle", type: "dir", children: [
+          { name: "I94 - Official Website.pdf", type: "file" },
+          { name: "jo ead 2021-24.pdf", type: "file" },
+          { name: "H-4 Documents for Review and Signature.pdf", type: "file" },
+          { name: "jo2018-21.pdf", type: "file" },
+          { name: "H-4 EAD Documents for Review and Signature.pdf", type: "file" },
+          { name: "Experience Letter -w Responsibilities.pdf", type: "file" },
+          { name: "I-140 Approval-Simhadri, Yaswanth-SST.PDF", type: "file" },
+          { name: "Passport2023.pdf", type: "file" },
+          { name: "NEW_PASSPORT.pdf", type: "file" },
+          { name: "OLD_PASSPORT.pdf", type: "file" },
+          { name: "DREXELML.pdf", type: "file" },
+          { name: "ANDHRA ML.pdf", type: "file" },
+          { name: "Andhra-Degree-Cert.pdf", type: "file" },
+          { name: "Drexel-Degree-Cert.pdf", type: "file" },
+          { name: "inter-certnml.pdf", type: "file" },
+          { name: "Ayathi2017-18.pdf", type: "file" },
+          { name: "Ayathi2021-24.pdf", type: "file" },
+          { name: "5-22-2018--5-21-2021_i797_Feb.pdf", type: "file" },
+          { name: "5-22-2018--5-21-2021_i797_Sep.pdf", type: "file" },
+          { name: "10-1-2015--6-30-2017_i797.pdf", type: "file" },
+          { name: "01-28-2016--6-30-2017_i797.pdf", type: "file" },
+          { name: "12-5-2017--5-21-2018_i797.pdf", type: "file" },
+          { name: "I-797A_07_03_2023_07_02_2026.pdf", type: "file" },
+          { name: "jo ead card 2020-21 front.pdf", type: "file" },
+          { name: "jo ead card 2020-21 back.pdf", type: "file" },
+          { name: "jo ead card 2021-24 front.pdf", type: "file" },
+          { name: "jo ead card 2021-24 back.pdf", type: "file" },
+        ]},
+        { name: "bundle (1)", type: "dir", children: [
+          { name: "Yaswanth_Resume.docx", type: "file" },
+          { name: "I94 - Official Website.pdf", type: "file" },
+          { name: "visa.pdf", type: "file" }, { name: "visa2.pdf", type: "file" }, { name: "visa3.pdf", type: "file" },
+          { name: "NEW_PASSPORT.pdf", type: "file" }, { name: "OLD_PASSPORT.pdf", type: "file" },
+          { name: "MARRIAGE CERTIFICATE.pdf", type: "file" },
+          { name: "I-140 Approval-Simhadri, Yaswanth-SST.PDF", type: "file" },
+          { name: "DREXELML.pdf", type: "file" }, { name: "ANDHRA ML.pdf", type: "file" },
+          { name: "Andhra-Degree-Cert.pdf", type: "file" }, { name: "Drexel-Degree-Cert.pdf", type: "file" },
+          { name: "AYATHI DOB CERTIFICATE.jpg", type: "file" },
+          { name: "Yashwanth Simhadri 2021-2024-1797.pdf", type: "file" },
+          { name: "Statement for May 10, 2023.pdf", type: "file" },
+          { name: "Statement for Jun 9, 2023.pdf", type: "file" },
+          { name: "I94 - Ayathi.pdf", type: "file" },
+          { name: "jo ead 2020-21.pdf", type: "file" },
+        ]},
+        { name: "Jyothi", type: "dir", children: [
+          { name: "Document_2025-11-24_171409.pdf", type: "file" },
+          { name: "jo_n4815156_visa.pdf", type: "file" },
+          { name: "jo_c8093064_front.pdf", type: "file" },
+          { name: "jo_c8093064_back.pdf", type: "file" },
+          { name: "2025-11-24_170651.pdf", type: "file" },
+          { name: "2025-11-24_171600.pdf", type: "file" },
+          { name: "jo_i797_23_26 1.jpeg", type: "file" },
+        ]},
+        { name: "yash", type: "dir", children: [
+          { name: "yash_x6669429_front.pdf", type: "file" },
+          { name: "yash_x6669429_back.pdf", type: "file" },
+          { name: "yash-I-94.pdf", type: "file" },
+          { name: "yash_x6669429_visa 1.pdf", type: "file" },
+          { name: "yash_x6669429_stampings.pdf", type: "file" },
+          { name: "Payslip_to_Print_-_Report_Design_11_25_2025.pdf", type: "file" },
+        ]},
+        { name: "Ayu", type: "dir", children: [
+          { name: "ayu_i797_23_26.jpeg", type: "file" },
+          { name: "ayu_u0516429_visa 1.pdf", type: "file" },
+          { name: "ayu_u0516429_visa.pdf", type: "file" },
+          { name: "ayu_c8093027_front 1.pdf", type: "file" },
+          { name: "ayu_c8093027_back.pdf", type: "file" },
+        ]},
+        { name: "Jan20", type: "dir", children: [
+          { name: "Form G-28(I-539A).pdf", type: "file" },
+          { name: "I-765.pdf", type: "file" },
+          { name: "I-539A.pdf", type: "file" },
+          { name: "Form G-28(I-765).pdf", type: "file" },
+          { name: "(I-539).pdf", type: "file" },
+          { name: "Form G-28(I-539).pdf", type: "file" },
+        ]},
+        { name: "Immigration Connect by Fragomen.pdf", type: "file" },
+        { name: "bundle.zip", type: "file" },
+        { name: "bundle (1).zip", type: "file" },
+      ]},
+      { name: "interview-prep-2025-11-11", type: "dir", children: [] },
+      { name: "LeetCode", type: "dir", children: [
+        { name: "Explore - LeetCode_files", type: "dir", children: [] },
+      ]},
+      { name: "Raghu", type: "dir", children: [] },
+      { name: "Receipts", type: "dir", children: [
+        { name: "Mounjari.png", type: "file" },
+        { name: "Mounjaro_apr_15.png", type: "file" },
+        { name: "metforminfeb21.png", type: "file" },
+        { name: "Sensor_apr_12.png", type: "file" },
+        { name: "Metformin.png", type: "file" },
+        { name: "mounjaro2.png", type: "file" },
+        { name: "metform_apr_23_2026.png", type: "file" },
+      ]},
+      { name: "Resumes", type: "dir", children: [] },
+      { name: "bookmarks_10_28_25.html", type: "file" },
+      { name: "Claude_Code_Masterclass.pptx", type: "file" },
+      { name: "execution_diagram.md", type: "file" },
+      { name: "Gift Card.html", type: "file" },
+      { name: "MCP.png", type: "file" },
+      { name: "PERM - Experience Chart - Simhadri, Yaswanth.xlsx", type: "file" },
+      { name: "Yaswanth_Resume.pdf", type: "file" },
+    ]},
+    { name: "Documents", type: "dir", children: [
+      { name: "Claude", type: "dir", children: [] },
+      { name: "Newport_Ayu", type: "dir", children: [] },
+      { name: "samsung", type: "dir", children: [] },
+      { name: "Yaswanth_Resume (1).docx", type: "file" },
+      { name: "Newport_Ayu-20260126T145553Z-1-001.zip", type: "file" },
+      { name: "Prudvi_40-20260126T145908Z-1-002.zip", type: "file" },
+    ]},
+    { name: "Downloads", type: "dir", children: [
+      { name: "Archives", type: "dir", children: [] },
+      { name: "AWS & Cloud Study", type: "dir", children: [] },
+      { name: "AWS Keys & Credentials", type: "dir", children: [] },
+      { name: "Dev Notes", type: "dir", children: [] },
+      { name: "Installers", type: "dir", children: [] },
+      { name: "Personal Documents", type: "dir", children: [] },
+      { name: "Pictures", type: "dir", children: [] },
+      { name: "Resume & Career", type: "dir", children: [] },
+      { name: "amex-gold-vs-platinum.pdf", type: "file" },
+      { name: "dsa_pattern_drill_1.html", type: "file" },
+      { name: "LeetCode_Patterns.pptx", type: "file" },
+      { name: "power-agent.html", type: "file" },
+      { name: "power-agent_1.html", type: "file" },
+      { name: "prompt_engineering_guide.pptx", type: "file" },
+      { name: "prompt_engineering_guide_1.pptx", type: "file" },
+      { name: "react-lifecycle.jsx", type: "file" },
+      { name: "README.md", type: "file" },
+      { name: "Yaswanth_Simhadri_Resume.docx", type: "file" },
+    ]},
+    { name: "DSA", type: "dir", children: [
+      { name: "dsa_weekly_schedule.html", type: "file" },
+    ]},
+    { name: "IdeaProjects", type: "dir", children: [] },
+    { name: "IdeaSnapshots", type: "dir", children: [] },
+    { name: "intellij-chatgpt", type: "dir", children: [
+      { name: "config", type: "dir", children: [] },
+    ]},
+    { name: "Movies", type: "dir", children: [
+      { name: "anydesk", type: "dir", children: [] },
+      { name: "TapRecord", type: "dir", children: [] },
+      { name: "TV", type: "dir", children: [] },
+    ]},
+    { name: "Music", type: "dir", children: [
+      { name: "Music", type: "dir", children: [
+        { name: "Songs", type: "dir", children: [
+          { name: "[iSongs.info] 01 - Jailer Announcement Theme.mp3", type: "file" },
+          { name: "[iSongs.info] 02 - Muthuvel Pandian Theme.mp3", type: "file" },
+          { name: "[iSongs.info] 03 - Kaavaali.mp3", type: "file" },
+          { name: "[iSongs.info] 05 - Jailer Drill Theme.mp3", type: "file" },
+          { name: "[iSongs.info] 06 - Bandhamele.mp3", type: "file" },
+          { name: "[iSongs.info] 07 - Jujubee.mp3", type: "file" },
+          { name: "[iSongs.info] 08 - Jailer Theme song.mp3", type: "file" },
+          { name: "songs playlist", type: "dir", children: [] },
+          { name: "telugu old songs", type: "dir", children: [] },
+          { name: "latest 7", type: "dir", children: [] },
+          { name: "latest 8", type: "dir", children: [] },
+        ]},
+        { name: "Music Library.musiclibrary", type: "dir", children: [] },
+        { name: "Previous Libraries.localized", type: "dir", children: [] },
+        { name: "Media.localized", type: "dir", children: [] },
+      ]},
+    ]},
+    { name: "Photos", type: "dir", children: [
+      { name: "IMG_8671.JPG through IMG_8853.JPG", type: "dir", meta: "183 photos + 5 videos", children: [
+        { name: "IMG_8671.JPG", type: "file" },{ name: "IMG_8672.JPG", type: "file" },{ name: "IMG_8673.JPG", type: "file" },
+        { name: "IMG_8674.JPG", type: "file" },{ name: "IMG_8675.JPG", type: "file" },{ name: "IMG_8676.JPG", type: "file" },
+        { name: "IMG_8677.JPG", type: "file" },{ name: "IMG_8679.JPG", type: "file" },{ name: "IMG_8680.JPG", type: "file" },
+        { name: "… (183 JPG photos)", type: "file" },
+        { name: "MVI_8722.MOV", type: "file" },{ name: "MVI_8729.MOV", type: "file" },
+        { name: "MVI_8730.MOV", type: "file" },{ name: "MVI_8731.MOV", type: "file" },
+        { name: "MVI_8842.MOV", type: "file" },
+      ]},
+    ]},
+    { name: "Photos_bkup", type: "dir", children: [
+      { name: "Photos", type: "dir", children: [] },
+    ]},
+    { name: "Pictures", type: "dir", children: [
+      { name: "Photo Booth Library", type: "dir", children: [] },
+      { name: "Photos Library.photoslibrary", type: "dir", children: [] },
+    ]},
+    { name: "Public", type: "dir", children: [
+      { name: "Drop Box", type: "dir", children: [] },
+    ]},
+    { name: "python", type: "dir", children: [
+      { name: "hello.py", type: "file" },
+      { name: "test.py", type: "file" },
+      { name: "location.py", type: "file" },
+      { name: "data_structures.py", type: "file" },
+      { name: "myenv", type: "dir", children: [
+        { name: "bin", type: "dir", children: [] },
+        { name: "lib", type: "dir", children: [] },
+        { name: "include", type: "dir", children: [] },
+        { name: "pyvenv.cfg", type: "file" },
+      ]},
+    ]},
+    { name: "Realid:DL", type: "dir", children: [
+      { name: "Driver's License_ID Card Renewal Checklist.pdf", type: "file" },
+      { name: "Electric.pdf", type: "file" },
+      { name: "Gas.pdf", type: "file" },
+      { name: "I-94_I-95 Official Website - Get Most Recent Response.pdf", type: "file" },
+    ]},
+    { name: "Sites", type: "dir", children: [] },
+    { name: "softwares", type: "dir", children: [
+      { name: "Blip.app", type: "file" },
+      { name: "logioptionsplus_installer.app", type: "file" },
+      { name: "Arc-1.101.0-64746.dmg", type: "file" },
+      { name: "ChatGPT_Atlas.dmg", type: "file" },
+      { name: "Claude.dmg", type: "file" },
+      { name: "Antigravity.dmg", type: "file" },
+      { name: "Firefox 140.0.4.dmg", type: "file" },
+      { name: "Firefox 145.0.2.dmg", type: "file" },
+      { name: "Granola-6.72.0-mac-universal.dmg", type: "file" },
+      { name: "LM-Studio-0.4.12-1-arm64.dmg", type: "file" },
+      { name: "Notion-4.12.0-arm64.dmg", type: "file" },
+      { name: "Zoom.pkg", type: "file" },
+      { name: "Blip-beta-latest.zip", type: "file" },
+      { name: "logioptionsplus_installer.zip", type: "file" },
+    ]},
+    { name: "ai-dev", type: "dir", children: [
+      { name: "bin", type: "dir", children: [] },
+      { name: "lib", type: "dir", children: [] },
+      { name: "include", type: "dir", children: [] },
+      { name: "share", type: "dir", children: [] },
+      { name: "pyvenv.cfg", type: "file" },
+    ]},
+    { name: "Applications", type: "dir", children: [
+      { name: "Chrome Apps.localized", type: "dir", children: [] },
+      { name: "Claude Code URL Handler.app", type: "file" },
+      { name: "Comet Apps.localized", type: "dir", children: [] },
+      { name: "Edge Apps.localized", type: "dir", children: [] },
+      { name: "EPSON XP-6100 Series.app", type: "file" },
+    ]},
+    { name: "Google Drive", type: "dir", children: [] },
+    { name: "fd", type: "dir", children: [] },
+    // Root-level files
+    { name: "interview_prep.py", type: "file" },
+    { name: "intellij-launcher.sh", type: "file" },
+    { name: "vpc-architecture.md", type: "file" },
+    { name: "serverless-architecture-saa.md", type: "file" },
+    { name: "sam-wrapper.sh", type: "file" },
+    { name: "Experience Letter – Simhadri, Yaswanth (1).pdf", type: "file" },
+  ]
+};
+
+// ── ICON MAP ──────────────────────────────────────────────────────────────────
+function getIcon(node) {
+  if (node.type === "dir") return "📁";
+  const n = node.name.toLowerCase();
+  if (n.endsWith(".pdf")) return "📄";
+  if (n.endsWith(".py")) return "🐍";
+  if (n.endsWith(".html") || n.endsWith(".htm")) return "🌐";
+  if (n.endsWith(".md")) return "📝";
+  if (n.endsWith(".mp4") || n.endsWith(".mov")) return "🎬";
+  if (n.endsWith(".mp3")) return "🎵";
+  if (n.endsWith(".jpg") || n.endsWith(".jpeg") || n.endsWith(".png") || n.endsWith(".gif")) return "🖼";
+  if (n.endsWith(".zip") || n.endsWith(".tar") || n.endsWith(".gz")) return "🗜";
+  if (n.endsWith(".dmg") || n.endsWith(".pkg")) return "📦";
+  if (n.endsWith(".xlsx") || n.endsWith(".xlsm") || n.endsWith(".csv")) return "📊";
+  if (n.endsWith(".pptx") || n.endsWith(".ppt")) return "📊";
+  if (n.endsWith(".docx") || n.endsWith(".doc")) return "📝";
+  if (n.endsWith(".tsx") || n.endsWith(".ts")) return "⚛️";
+  if (n.endsWith(".jsx") || n.endsWith(".js")) return "⚡";
+  if (n.endsWith(".sh")) return "⚙️";
+  if (n.endsWith(".app")) return "🖥";
+  if (n.endsWith(".css")) return "🎨";
+  if (n.endsWith(".json")) return "🔧";
+  if (n.endsWith(".svg")) return "🎨";
+  return "📄";
+}
+
+function getBadge(name) {
+  const n = name.toLowerCase();
+  const ext = n.split('.').pop();
+  const map = {
+    pdf: "badge-pdf", py: "badge-py", html: "badge-html", htm: "badge-html",
+    md: "badge-md", mp4: "badge-mp4", mov: "badge-mp4", mp3: "badge-mp3",
+    jpg: "badge-jpg", jpeg: "badge-jpg", png: "badge-jpg",
+    zip: "badge-zip", gz: "badge-zip", tar: "badge-zip",
+    dmg: "badge-dmg", pkg: "badge-pkg",
+    xlsx: "badge-xlsx", xlsm: "badge-xlsx", csv: "badge-xlsx",
+    pptx: "badge-pptx", ppt: "badge-pptx",
+    docx: "badge-docx", doc: "badge-docx",
+    tsx: "badge-tsx", ts: "badge-ts",
+    jsx: "badge-jsx", js: "badge-jsx",
+    sh: "badge-sh",
+    app: "badge-app",
+    css: "badge-file", json: "badge-file", svg: "badge-file",
+  };
+  if (map[ext]) return `<span class="badge ${map[ext]}">.${ext}</span>`;
+  return `<span class="badge badge-file">${ext || "file"}</span>`;
+}
+
+// ── PATH BUILD ────────────────────────────────────────────────────────────────
+function buildPath(node, parent) {
+  node._parent = parent;
+  if (parent) node._path = (parent._path || "") + "/" + node.name;
+  else node._path = "";
+  if (node.children) node.children.forEach(c => buildPath(c, node));
+}
+buildPath(ROOT, null);
+
+// ── STATE ─────────────────────────────────────────────────────────────────────
+let currentNode = ROOT;
+let expandedPaths = new Set([""]);
+
+// ── SIDEBAR ───────────────────────────────────────────────────────────────────
+function renderSidebar() {
+  const el = document.getElementById("sidebar");
+  el.innerHTML = "";
+  el.appendChild(renderTreeNode(ROOT, 0));
+}
+
+function renderTreeNode(node, depth) {
+  const frag = document.createElement("div");
+  const hasChildren = node.children && node.children.length > 0;
+  const isOpen = expandedPaths.has(node._path);
+  const isSelected = currentNode === node;
+
+  const item = document.createElement("div");
+  item.className = "tree-item" + (isSelected ? " selected" : "");
+  item.style.paddingLeft = (8 + depth * 14) + "px";
+
+  const toggle = document.createElement("span");
+  toggle.className = "toggle" + (isOpen ? " open" : "");
+  toggle.innerHTML = hasChildren ? "▶" : "";
+
+  const icon = document.createElement("span");
+  icon.className = "icon";
+  icon.textContent = getIcon(node);
+
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = node.name;
+
+  item.appendChild(toggle);
+  item.appendChild(icon);
+  item.appendChild(name);
+
+  item.onclick = (e) => {
+    e.stopPropagation();
+    if (node.type === "dir") {
+      if (expandedPaths.has(node._path)) expandedPaths.delete(node._path);
+      else expandedPaths.add(node._path);
+      currentNode = node;
+    } else {
+      currentNode = node._parent || ROOT;
+    }
+    renderSidebar();
+    renderContent(currentNode);
+    renderBreadcrumb(currentNode);
+  };
+
+  frag.appendChild(item);
+
+  if (hasChildren && isOpen) {
+    const children = document.createElement("div");
+    children.className = "tree-children open";
+    const sorted = [...node.children].sort((a, b) => {
+      if (a.type === b.type) return a.name.localeCompare(b.name);
+      return a.type === "dir" ? -1 : 1;
+    });
+    sorted.forEach(child => children.appendChild(renderTreeNode(child, depth + 1)));
+    frag.appendChild(children);
+  }
+
+  return frag;
+}
+
+// ── CONTENT ───────────────────────────────────────────────────────────────────
+function renderContent(node) {
+  const el = document.getElementById("content");
+  el.innerHTML = "";
+
+  const header = document.createElement("div");
+  header.className = "folder-header";
+
+  if (!node.children) {
+    el.innerHTML = `<div class="empty">Select a folder to view its contents.</div>`;
+    return;
+  }
+
+  const sorted = [...node.children].sort((a, b) => {
+    if (a.type === b.type) return a.name.localeCompare(b.name);
+    return a.type === "dir" ? -1 : 1;
+  });
+
+  const dirs = sorted.filter(n => n.type === "dir");
+  const files = sorted.filter(n => n.type !== "dir");
+
+  header.innerHTML = `<h2>${getIcon(node)} ${node.name}</h2><span class="count">${dirs.length} folders · ${files.length} files</span>`;
+  el.appendChild(header);
+
+  if (sorted.length === 0) {
+    el.innerHTML += `<div class="empty">Empty folder</div>`;
+    return;
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "grid";
+
+  sorted.forEach(child => {
+    const card = document.createElement("div");
+    card.className = "card " + child.type;
+
+    const metaText = child.meta || (child.children ? `${child.children.filter(c=>c.type==="dir").length} folders, ${child.children.filter(c=>c.type!=="dir").length} files` : "");
+
+    card.innerHTML = `
+      <div class="card-icon">${getIcon(child)}</div>
+      <div class="card-body">
+        <div class="card-name">${child.name}</div>
+        <div class="card-meta">${child.type === "dir" ? (metaText || "folder") : getBadge(child.name)}</div>
+      </div>
+    `;
+
+    if (child.type === "dir") {
+      card.onclick = () => {
+        currentNode = child;
+        expandedPaths.add(child._path);
+        renderSidebar();
+        renderContent(child);
+        renderBreadcrumb(child);
+      };
+    }
+
+    grid.appendChild(card);
+  });
+
+  el.appendChild(grid);
+}
+
+// ── BREADCRUMB ────────────────────────────────────────────────────────────────
+function renderBreadcrumb(node) {
+  const el = document.getElementById("breadcrumb");
+  const chain = [];
+  let cur = node;
+  while (cur) { chain.unshift(cur); cur = cur._parent; }
+
+  el.innerHTML = chain.map((n, i) => {
+    if (i === chain.length - 1) return `<span>${getIcon(n)} ${n.name}</span>`;
+    return `<a onclick="navigateTo('${n._path}')">${getIcon(n)} ${n.name}</a> <span>/</span>`;
+  }).join(" ");
+}
+
+function navigateTo(path) {
+  const node = findByPath(ROOT, path);
+  if (node) {
+    currentNode = node;
+    expandedPaths.add(path);
+    renderSidebar();
+    renderContent(node);
+    renderBreadcrumb(node);
+  }
+}
+
+function findByPath(node, path) {
+  if (node._path === path) return node;
+  if (node.children) {
+    for (const c of node.children) {
+      const found = findByPath(c, path);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+// ── SEARCH ────────────────────────────────────────────────────────────────────
+function allNodes(node, acc = []) {
+  acc.push(node);
+  if (node.children) node.children.forEach(c => allNodes(c, acc));
+  return acc;
+}
+
+function handleSearch(q) {
+  const el = document.getElementById("content");
+  if (!q.trim()) {
+    renderContent(currentNode);
+    renderBreadcrumb(currentNode);
+    return;
+  }
+
+  const query = q.toLowerCase();
+  const matches = allNodes(ROOT).filter(n =>
+    n !== ROOT && n.name.toLowerCase().includes(query)
+  );
+
+  document.getElementById("breadcrumb").innerHTML = `<span>🔍 Search results for "<strong>${q}</strong>"</span>`;
+
+  el.innerHTML = "";
+  const header = document.createElement("div");
+  header.className = "folder-header";
+  header.innerHTML = `<h2>🔍 Results</h2><span class="count">${matches.length} matches</span>`;
+  el.appendChild(header);
+
+  if (matches.length === 0) {
+    el.innerHTML += `<div class="empty">No files or folders matched "${q}"</div>`;
+    return;
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "grid search-results";
+
+  matches.slice(0, 200).forEach(child => {
+    const card = document.createElement("div");
+    card.className = "card " + child.type;
+
+    const hl = child.name.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+    const pathStr = child._path.replace(/^\//, "~/");
+
+    card.innerHTML = `
+      <div class="card-icon">${getIcon(child)}</div>
+      <div class="card-body">
+        <div class="card-name">${hl}</div>
+        <div class="result-path">${pathStr}</div>
+      </div>
+    `;
+
+    if (child.type === "dir") {
+      card.onclick = () => {
+        document.getElementById("searchInput").value = "";
+        currentNode = child;
+        expandedPaths.add(child._path);
+        renderSidebar();
+        renderContent(child);
+        renderBreadcrumb(child);
+      };
+    }
+
+    grid.appendChild(card);
+  });
+
+  el.appendChild(grid);
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────────
+buildPath(ROOT, null);
+renderSidebar();
+renderContent(ROOT);
+renderBreadcrumb(ROOT);
+</script>
+</body>
+</html>
