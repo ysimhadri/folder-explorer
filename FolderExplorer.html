@@ -239,6 +239,29 @@
   /* Highlight */
   mark { background: #4a3500; color: var(--orange); border-radius: 2px; padding: 0 1px; }
 
+  /* Lightbox */
+  .lightbox {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.85); z-index: 999;
+    align-items: center; justify-content: center; flex-direction: column; gap: 12px;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img {
+    max-width: 90vw; max-height: 82vh;
+    border-radius: 8px; box-shadow: 0 8px 40px #000;
+    object-fit: contain;
+  }
+  .lightbox-name { color: #fff; font-size: 13px; opacity: .75; }
+  .lightbox-close {
+    position: fixed; top: 16px; right: 20px;
+    font-size: 28px; color: #fff; cursor: pointer; opacity: .7; line-height: 1;
+  }
+  .lightbox-close:hover { opacity: 1; }
+
+  .card.file { cursor: pointer; }
+  .card.file:hover { border-color: var(--accent2); }
+  .card.file .card-name { color: var(--accent2); }
+
   @media (max-width: 700px) {
     .sidebar { width: 220px; }
     .stats { display: none; }
@@ -269,6 +292,13 @@
     <div class="breadcrumb" id="breadcrumb"></div>
     <div class="content" id="content"></div>
   </div>
+</div>
+
+<!-- Lightbox for images -->
+<div class="lightbox" id="lightbox" onclick="closeLightbox()">
+  <span class="lightbox-close" title="Close">✕</span>
+  <img id="lightboxImg" src="" alt="">
+  <div class="lightbox-name" id="lightboxName"></div>
 </div>
 
 <script>
@@ -693,6 +723,39 @@ function getBadge(name) {
   return `<span class="badge badge-file">${ext || "file"}</span>`;
 }
 
+// ── FILE URL & OPEN ───────────────────────────────────────────────────────────
+const BASE = "/Users/yaswanthsimhadri";
+
+function fileUrl(node) {
+  const fullPath = BASE + node._path;
+  return "file://" + fullPath.split("/").map(p => encodeURIComponent(p)).join("/");
+}
+
+function isImage(name) {
+  return /\.(jpe?g|png|gif|webp|bmp|svg|heic)$/i.test(name);
+}
+
+function openFile(node) {
+  if (isImage(node.name)) {
+    showLightbox(fileUrl(node), node.name);
+  } else {
+    window.open(fileUrl(node), "_blank");
+  }
+}
+
+function showLightbox(url, name) {
+  document.getElementById("lightboxImg").src = url;
+  document.getElementById("lightboxName").textContent = name;
+  document.getElementById("lightbox").classList.add("open");
+}
+
+function closeLightbox() {
+  document.getElementById("lightbox").classList.remove("open");
+  document.getElementById("lightboxImg").src = "";
+}
+
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeLightbox(); });
+
 // ── PATH BUILD ────────────────────────────────────────────────────────────────
 function buildPath(node, parent) {
   node._parent = parent;
@@ -745,12 +808,12 @@ function renderTreeNode(node, depth) {
       if (expandedPaths.has(node._path)) expandedPaths.delete(node._path);
       else expandedPaths.add(node._path);
       currentNode = node;
+      renderSidebar();
+      renderContent(currentNode);
+      renderBreadcrumb(currentNode);
     } else {
-      currentNode = node._parent || ROOT;
+      openFile(node);
     }
-    renderSidebar();
-    renderContent(currentNode);
-    renderBreadcrumb(currentNode);
   };
 
   frag.appendChild(item);
@@ -823,6 +886,9 @@ function renderContent(node) {
         renderContent(child);
         renderBreadcrumb(child);
       };
+    } else {
+      card.onclick = () => openFile(child);
+      card.title = "Click to open";
     }
 
     grid.appendChild(card);
@@ -926,6 +992,9 @@ function handleSearch(q) {
         renderContent(child);
         renderBreadcrumb(child);
       };
+    } else {
+      card.onclick = () => openFile(child);
+      card.title = "Click to open";
     }
 
     grid.appendChild(card);
